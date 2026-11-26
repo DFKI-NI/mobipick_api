@@ -14,7 +14,7 @@ CANCELLED = 'cancelled on request'
 # fields of the motion-level result the flow copies into the PushResult when present
 _COPIED = ('unknown_clutter_checked', 'octomap_stamp', 'direction', 'contact_point', 'contact_strategy', 'pusher_travel',
            'candidates_evaluated', 'candidates_feasible', 'rejections', 'plans_tried', 'secondary_objects',
-           'scene_restored', 'intended_displacement')
+           'scene_restored', 'intended_displacement', 'reachability')
 # read by the flow itself and never handed on as they are
 _CONSUMED = ('table_polygon', 'edge_margin', 'edge_margin_violated', 'frame_id', 'intended_length', 'contact_made',
              'outcome', 'reason', 'no_observe', 'cancelled', 'phase_seconds')

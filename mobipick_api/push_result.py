@@ -68,6 +68,7 @@ class PushResult:
     view_source: str = ''                       # which transform the camera position came from
     edge_checked: bool = False                  # the measured object was tested against the table polygon
     octomap_stamp: Optional[float] = None       # time of the octomap snapshot the push was planned on
+    reachability: str = ''                      # whether the arm's reachability ranked the candidates, and why not
 
     def to_dict(self) -> dict:
         return asdict(self)

@@ -201,6 +201,7 @@ def result_to_dict(result, status_text: str) -> Dict:
            'edge_margin_violated': bool(result.edge_margin_violated), 'scene_restored': bool(result.scene_restored),
            'phase_seconds': dict(zip(result.phase_names, [float(t) for t in result.phase_seconds])),
            'unknown_clutter_checked': bool(result.unknown_clutter_checked),
+           'reachability': str(getattr(result, 'reachability', '')),
            'table_polygon': [[p.x, p.y, p.z] for p in result.table_polygon],
            'edge_margin': float(result.edge_margin),
            'octomap_stamp': result.octomap_stamp.to_sec() if hasattr(result.octomap_stamp, 'to_sec') else None}
