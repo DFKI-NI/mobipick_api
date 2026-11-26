@@ -9,6 +9,8 @@ from robot_api.extensions import Arm
 from grasplan.msg import PickObjectAction, PickObjectGoal, PlaceObjectAction
 from grasplan.msg import PlaceObjectGoal, InsertObjectAction, InsertObjectGoal, InsertObjectResult
 from mobipick_api.action_wait import wait_for_result
+from mobipick_api.push_flow import push_aside_flow
+from mobipick_api.push_result import PushResult
 
 CANCELLED_ON_REQUEST = 'cancelled on request'
 GOAL_PREEMPTED, GOAL_RECALLED = 2, 8  # actionlib_msgs/GoalStatus values
@@ -37,6 +39,11 @@ class Manipulation(Arm):
         # action client of the pick, place or insert in progress, for cancel_manipulation() from another thread
         self._active_action_client = None
         self._cancel_requested = False
+
+    def attach_push_perception(self, perception, closed_set=None) -> None:
+        '''hand over the Perception object push_aside observes with (Robot does this once it has built both)'''
+        self._push_perception = perception
+        self._push_closed_set = closed_set or (lambda object_id: False)
 
     def cancel_manipulation(self) -> bool:
         '''ask the server of the pick, place or insert in progress to stop; False when none is in progress. A cancel that
@@ -197,3 +204,54 @@ class Manipulation(Arm):
             rospy.logerr(f'action server {insert_object_server_name} not available')
             self.last_manipulation_message = f'action server {insert_object_server_name} not available'
         return False
+
+    @_cancellable
+    def push_aside(self, object_id: str, purpose: str = 'reveal', distance: Optional[float] = None,
+                   direction_hint: Optional[List[float]] = None,
+                   allow_unknown_space: bool = False, observe_before: bool = True, timeout: float = 120.0,
+                   push_object_server_name: str = 'push_object') -> PushResult:
+        '''push `object_id` away on its table with the arm (purpose 'reveal': uncover what it hides; 'reposition': move
+        it by `distance` along `direction_hint`). Observes first, pushes, observes again and returns a PushResult whose
+        outcome comes only from that new observation (SUCCESS, PARTIAL_SUCCESS, NO_DISPLACEMENT, NO_FEASIBLE_PUSH,
+        INSUFFICIENT_PERCEPTION, EXECUTION_FAILURE, VERIFICATION_FAILURE); objects seen only after the push are listed
+        apart in `revealed_objects`. The measured pose replaces the stored one. Needs the grasplan push action, which
+        refuses goals while its feature flag is off. Never raises: the reason is in the result.'''
+        try:
+            from mobipick_api import push_adapters as pa
+            perception = getattr(self, '_push_perception', None)
+            if perception is None:
+                return PushResult(outcome='INSUFFICIENT_PERCEPTION', object_id=object_id,
+                                  reason='push_aside has no perception attached to observe with')
+            from grasplan.msg import PushObjectAction
+            name = self.namespace + push_object_server_name
+            self.last_manipulation_message = ''
+
+            def table_of(oid):
+                for fact in perception.semantic_env_rep.get_facts():
+                    if fact.name == 'on' and fact.values[0] == oid:
+                        return fact.values[1]
+                return None
+
+            # one client, registered before anything happens, so a cancel during the first observation reaches this push
+            client = actionlib.SimpleActionClient(name, PushObjectAction)
+            self._active_action_client = client
+            client_factory = lambda: client                                   # noqa: E731
+            cancelled = lambda: self._cancel_requested                        # noqa: E731
+            observer = pa.make_observer(perception, table_of, object_id, self._push_closed_set)
+            frame = pa.frame_of(perception)
+            pusher = pa.make_pusher(client_factory, pa.goal_from_dict, pa.result_to_dict, timeout, wait_for_result,
+                                    cancelled=cancelled)
+            viewpoint = pa.make_viewpoint(rospy.get_param('~push_viewpoint_frame',
+                                                          self.namespace.strip('/') + '/eef_main_cam_depth_optical_frame'),
+                                          frame)
+            result = push_aside_flow(object_id, frame, observer, pusher, pa.make_store(perception),
+                                     pa.make_remove(perception), purpose, distance, direction_hint, False,
+                                     allow_unknown_space, observe_before, viewpoint=viewpoint,
+                                     ready=pa.make_ready(client_factory, name), cancelled=cancelled)
+            self.last_manipulation_message = result.reason or result.outcome
+            return result
+        except Exception as e:      # imports, frames, anything outside the flow: the reason is the answer, never a raise
+            rospy.logerr(f'push_aside failed: {e}')
+            self.last_manipulation_message = f'push_aside failed: {e}'
+            return PushResult(outcome='EXECUTION_FAILURE', object_id=object_id,
+                              reason=f'push_aside failed before or after the push: {e}')

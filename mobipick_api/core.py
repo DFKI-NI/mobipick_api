@@ -39,6 +39,10 @@ class Robot:
         self.gripper = Gripper(namespace)
         self.semantic_env_rep = SemEnvRep(namespace)
         self.arm_cam = Perception(namespace, self.arm, self.semantic_env_rep)
+        # closed-set classes (identified by id) for the push re-identification; none listed = every object is re-found by
+        # place and size (the safe, stricter rule), there is no marker of the detector in the pose selector
+        closed_classes = set(rospy.get_param('~push_closed_set_classes', []) or [])
+        self.arm.attach_push_perception(self.arm_cam, lambda oid: oid.rsplit('_', 1)[0] in closed_classes)
         self.hri = HRI(namespace)
         self.table_matcher = TableMatcher()
 
